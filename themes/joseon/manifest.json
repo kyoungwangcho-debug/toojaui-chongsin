@@ -1,0 +1,20 @@
+{
+  "id": "joseon",
+  "name": "조선 어전",
+  "language": "ko-KR",
+  "author": "toojaui-chongsin",
+  "version": "1.0.0",
+  "colors": {
+    "bg": "#1d1410",
+    "surface": "#2b1f18",
+    "paper": "#f3e7cc",
+    "ink": "#2a1c12",
+    "text": "#f6ecd9",
+    "muted": "#bda98a",
+    "primary": "#a8322a",
+    "accent": "#d9a441",
+    "good": "#3f9b63",
+    "watch": "#d9a441",
+    "bad": "#d2483c"
+  }
+}

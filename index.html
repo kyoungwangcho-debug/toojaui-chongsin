@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d1410">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="투자의 충신">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.upbit.com; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'">
+  <title>투자의 충신</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="app-title">투자의 충신</h1>
+    <p id="tagline"></p>
+    <nav id="platforms" class="platforms" aria-label="플랫폼 선택"></nav>
+  </header>
+
+  <main id="view"><p class="empty">불러오는 중…</p></main>
+
+  <nav id="menu" class="menu" aria-label="메뉴"></nav>
+
+  <button id="bot" class="bot" type="button" hidden></button>
+  <div id="layers"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript>이 앱은 JavaScript가 필요합니다.</noscript>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
