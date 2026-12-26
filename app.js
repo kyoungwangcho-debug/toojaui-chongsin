@@ -29,6 +29,20 @@ const PLATFORMS = {
   },
 };
 
+// 추가 프리셋. 앱 연결 주소는 확인된 것이 없어 웹 주소만 둔다(사용자가 편집해 바꿀 수 있다).
+const PRESETS = {
+  bithumb: { name: '빗썸', url: 'https://www.bithumb.com/' },
+  coinone: { name: '코인원', url: 'https://coinone.co.kr/' },
+  binance: { name: '바이낸스', url: 'https://www.binance.com/' },
+  miraeasset: { name: '미래에셋', url: 'https://securities.miraeasset.com/' },
+  samsung: { name: '삼성증권', url: 'https://www.samsungpop.com/' },
+  nhnamu: { name: 'NH나무', url: 'https://www.mynamuh.com/' },
+  koreainvest: { name: '한국투자', url: 'https://securities.koreainvestment.com/' },
+  kbsec: { name: 'KB증권', url: 'https://www.kbsec.com/' },
+  kakaopaysec: { name: '카카오페이증권', url: 'https://www.kakaopaysec.com/' },
+  shinhan: { name: '신한투자', url: 'https://www.shinhansec.com/' },
+};
+
 const MACRO = {
   us10y: { label: '미 10년물 금리(%)', limit: 4.5 },
   wti: { label: 'WTI 유가($)', limit: 90 },
@@ -55,6 +69,7 @@ const TIMEFRAMES = { 15: '15분봉', 60: '1시간봉', 240: '4시간봉', days: 
 /* ───────── 저장소 ───────── */
 const emptyState = () => ({
   platform: 'upbit',
+  gates: Object.keys(PLATFORMS).map((id) => ({ id })),
   symbols: [],
   selected: {},
   rules: [],
@@ -73,6 +88,7 @@ function loadState() {
     const saved = JSON.parse(raw);
     state = { ...emptyState(), ...saved, discipline: { ...emptyState().discipline, ...saved.discipline } };
     if (!PLATFORMS[state.platform]) state.platform = 'upbit';
+    state.gates = Array.isArray(state.gates) ? state.gates.filter((g) => typeof g?.id === 'string') : emptyState().gates;
   } catch {
     // 손상된 데이터는 덮어쓰기 전에 보관한다.
     localStorage.setItem(`${STORE_KEY}.broken`, raw);
@@ -900,8 +916,7 @@ const mobileOS = () => {
   return /iPhone|iPad|iPod/.test(navigator.userAgent) || iPad ? 'ios' : null;
 };
 
-function marketLine() {
-  const symbol = selectedSymbol();
+function marketLine(symbol) {
   const reports = council(symbol);
   const values = metricValues(symbol);
   const entered = Object.keys(MACRO).filter((k) => isNum(values[k]));
@@ -934,25 +949,28 @@ function appLauncher(platform, webUrl = platform.url, { label, onGo, onReturn } 
   const external = (text, href) =>
     h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
+  // 휴대폰이고 앱 주소가 있을 때만 앱을 부르고, 아니면 웹으로 연다.
+  const useApp = Boolean(platform.app && (os || !webUrl));
+
   const fallback = h('div', { class: 'stack', hidden: true, role: 'status' },
     h('p', {}, `${platform.name} 앱이 열리지 않았다면 설치되어 있지 않거나 연결 주소가 바뀐 것이옵니다.`),
     os && external('앱 설치하기', platform[os]),
-    external('웹으로 열기', webUrl));
+    webUrl && external('웹으로 열기', webUrl));
 
   // 사용자의 터치로 바로 이동해야 브라우저가 앱 호출을 막지 않는다.
   const go = h('a', {
     class: 'btn primary go',
-    href: os ? platform.app : webUrl,
-    target: os ? null : '_blank',
+    href: useApp ? platform.app : webUrl,
+    target: useApp ? null : '_blank',
     rel: 'noopener noreferrer',
     onclick: () => {
       armed = true;
       left = false;
       onGo?.();
       clearTimeout(timer);
-      if (os) timer = setTimeout(() => { if (!left) fallback.hidden = false; }, 2000);
+      if (useApp) timer = setTimeout(() => { if (!left) fallback.hidden = false; }, 2000);
     },
-  }, label ?? `${platform.name} ${os ? '앱' : '웹'} 열기`);
+  }, label ?? `${platform.name} ${useApp ? '앱' : '웹'} 열기`);
 
   return {
     nodes: [go, fallback],
@@ -963,14 +981,56 @@ function appLauncher(platform, webUrl = platform.url, { label, onGo, onReturn } 
   };
 }
 
+const isWebLink = (link) => /^https?:/i.test(link);
+
+// 저장 항목 {id, name?, link?}을 화면과 이동에 쓰는 정보로 바꾼다. 비워 둔 값은 기본값.
+function resolveGate(entry) {
+  const builtin = Object.hasOwn(PLATFORMS, entry.id) ? PLATFORMS[entry.id] : null;
+  const preset = Object.hasOwn(PRESETS, entry.id) ? PRESETS[entry.id] : null;
+  const base = builtin ?? preset ?? {};
+  const name = entry.name || base.name || '투자 앱';
+  const store = `https://apps.apple.com/kr/iphone/search?term=${encodeURIComponent(name)}`;
+  const gate = {
+    id: entry.id,
+    name,
+    builtin: Boolean(builtin),
+    open: !entry.name && builtin ? builtin.open : `${name} 열기`,
+    app: base.app,
+    url: base.url,
+    ios: base.ios ?? store,
+    android: base.android ?? playSearch(name),
+  };
+  const link = entry.link ? safeLink(entry.link) : null;
+  if (link && isWebLink(link)) Object.assign(gate, { app: undefined, url: link });
+  else if (link) gate.app = link;
+  return gate;
+}
+
+// 웹 주소나 앱 딥링크만 허용한다. 주소 형식이 아니면 null.
+function safeLink(input) {
+  let link = String(input ?? '').trim();
+  if (!link || /\s/.test(link)) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(link)) {
+    if (!/^[^/]+\.[^/]+/.test(link)) return null;
+    link = `https://${link}`;
+  }
+  if (/^(javascript|data|vbscript|file|blob|about):/i.test(link)) return null;
+  if (isWebLink(link)) {
+    try { return new URL(link).href; } catch { return null; }
+  }
+  return link;
+}
+
 // 30초 숨 고르기 → 서약 버튼 → 거래 앱. 중간에 닫으면 '충언 수용'.
-function openGate(key) {
+function openGate(id) {
   const L = theme();
-  const platform = PLATFORMS[key];
-  state.platform = key;
-  save();
-  const line = marketLine();
-  const record = { kind: 'gate', symbol: platform.name, platform: key, step: 1 };
+  const platform = resolveGate(state.gates.find((g) => g.id === id) ?? { id });
+  if (platform.builtin) {
+    state.platform = id;
+    save();
+  }
+  const line = marketLine(platform.builtin ? selectedSymbol() : null);
+  const record = { kind: 'gate', symbol: platform.name, platform: id, step: 1 };
   let passed = false;
   let hourglass = null;
   let layer = null;
@@ -1020,12 +1080,99 @@ function openGate(key) {
     quit));
 }
 
+function addGate(entry) {
+  state.gates.push(entry);
+  save();
+}
+
+function openAddGate() {
+  const layer = openLayer('sheet add-gate', '투자 앱 추가');
+  const added = new Set(state.gates.map((g) => g.id));
+  const choices = [...Object.entries(PLATFORMS), ...Object.entries(PRESETS)]
+    // 기본 3곳은 지웠을 때만 다시 보여 준다.
+    .filter(([id]) => !(Object.hasOwn(PLATFORMS, id) && added.has(id)));
+  const done = (entry) => {
+    addGate(entry);
+    layer.close();
+    render();
+    toast(`${resolveGate(entry).name} 버튼을 추가했습니다.`);
+  };
+  const name = h('input', { name: 'name', required: true, maxlength: '20', placeholder: '예: 키움 글로벌' });
+  const link = h('input', { name: 'link', required: true, maxlength: '300', autocapitalize: 'off', placeholder: 'https://… 또는 앱이름://' });
+  const form = h('form', {
+    class: 'stack',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const safe = safeLink(link.value);
+      if (!name.value.trim()) return;
+      if (!safe) { toast('웹 주소(https://…)나 앱 딥링크를 입력하세요.'); return; }
+      done({ id: `c_${uid()}`, name: name.value.trim(), link: safe });
+    },
+  }, field('앱 이름', name), field('웹 주소 / 딥링크', link), h('button', { type: 'submit', class: 'btn primary' }, '직접 추가'));
+
+  layer.el.append(h('div', { class: 'panel' },
+    layerHead('투자 앱 추가', layer),
+    h('div', { class: 'presets' }, choices.map(([id, p]) =>
+      h('button', { type: 'button', class: 'btn', disabled: added.has(id), onclick: () => done({ id }) },
+        added.has(id) ? `✓ ${p.name}` : p.name))),
+    h('p', { class: 'hint' }, '추가 앱은 웹사이트로 연결됩니다. 앱이 바로 열리게 하려면 편집에서 딥링크를 넣으세요.'),
+    h('h3', {}, '목록에 없는 앱'),
+    form));
+}
+
+function editGate(entry) {
+  const gate = resolveGate(entry);
+  const custom = entry.id.startsWith('c_');
+  formSheet(`${gate.name} 버튼 편집`, [
+    field('앱 이름', h('input', { name: 'name', maxlength: '20', required: custom, value: entry.name ?? gate.name })),
+    field(custom ? '웹 주소 / 딥링크' : '웹 주소 / 딥링크 (비우면 기본값)',
+      h('input', { name: 'link', maxlength: '300', required: custom, autocapitalize: 'off', value: entry.link ?? '' })),
+  ], (data) => {
+    const name = data.name.trim();
+    const link = data.link.trim() ? safeLink(data.link) : '';
+    if (link === null) { toast('웹 주소(https://…)나 앱 딥링크를 입력하세요.'); return false; }
+    if (custom && (!name || !link)) return false;
+    const original = resolveGate({ id: entry.id }).name;
+    if (name && (custom || name !== original)) entry.name = name;
+    else delete entry.name;
+    if (link) entry.link = link;
+    else delete entry.link;
+    return true;
+  });
+}
+
+let editingGates = false;
+
+function gateList() {
+  const rows = state.gates.map((entry) => {
+    const gate = resolveGate(entry);
+    const open = h('button', { type: 'button', class: `gate-btn gate-${gate.id}`, onclick: () => openGate(gate.id) }, gate.open);
+    if (!editingGates) return open;
+    return h('div', { class: 'gate-row' }, open,
+      itemActions(() => editGate(entry), () => {
+        if (!confirm(`${gate.name} 버튼을 삭제할까요?`)) return;
+        state.gates = state.gates.filter((g) => g !== entry);
+        save();
+        refresh();
+      }));
+  });
+  return [
+    ...rows,
+    h('button', { type: 'button', class: 'gate-add', onclick: openAddGate }, '+ 투자 앱 추가'),
+    state.gates.length
+      ? h('button', { type: 'button', class: 'gate-edit', 'aria-pressed': String(editingGates), onclick: () => { editingGates = !editingGates; render(); } },
+        editingGates ? '편집 완료' : '✎ 버튼 편집')
+      : null,
+  ].filter(Boolean);
+}
+
 // 단축어 등에서 ?gate=upbit 로 들어오면 해당 플랫폼의 윤허 화면을 바로 연다.
 function openGateFromUrl() {
   const key = new URLSearchParams(location.search).get('gate');
-  if (!key || !Object.hasOwn(PLATFORMS, key)) return;
+  const known = key && (Object.hasOwn(PLATFORMS, key) || Object.hasOwn(PRESETS, key) || state.gates.some((g) => g.id === key));
+  if (!known) return;
   history.replaceState(null, '', location.pathname);
-  state.platform = key;
+  if (Object.hasOwn(PLATFORMS, key)) state.platform = key;
   save();
   render();
   openGate(key);
@@ -1129,8 +1276,9 @@ function render() {
   document.title = L.appTitle;
   $('#app-title').textContent = L.appTitle;
   $('#tagline').textContent = L.tagline;
-  $('#gates').replaceChildren(...Object.entries(PLATFORMS).map(([key, p]) =>
-    h('button', { type: 'button', class: `gate-btn gate-${key}`, onclick: () => openGate(key) }, p.open)));
+  const gates = $('#gates');
+  gates.classList.toggle('many', state.gates.length > 3);
+  gates.replaceChildren(...gateList());
   $('#platforms').replaceChildren(...Object.entries(PLATFORMS).map(([key, p]) => h('button', {
     type: 'button', class: state.platform === key ? 'on' : '', 'aria-pressed': String(state.platform === key),
     onclick: () => { state.platform = key; save(); refresh(); },
