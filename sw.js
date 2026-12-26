@@ -1,5 +1,5 @@
 // 네트워크 우선, 실패 시 캐시. 파일을 고치면 VERSION을 올린다.
-const VERSION = 'chongsin-v3';
+const VERSION = 'chongsin-v4';
 const ASSETS = [
   './',
   'index.html',

@@ -18,12 +18,17 @@
   <header class="top">
     <h1 id="app-title">투자의 충신</h1>
     <p id="tagline"></p>
-    <nav id="platforms" class="platforms" aria-label="플랫폼 선택"></nav>
   </header>
 
-  <main id="view"><p class="empty">불러오는 중…</p></main>
-
-  <nav id="menu" class="menu" aria-label="메뉴"></nav>
+  <main>
+    <div id="gates" class="gates"><p class="empty">불러오는 중…</p></div>
+    <details class="more">
+      <summary>선택 메뉴 · 보관함 · 어명 · 일지 · 설정</summary>
+      <nav id="platforms" class="platforms" aria-label="플랫폼 선택"></nav>
+      <nav id="menu" class="menu" aria-label="메뉴"></nav>
+      <div id="view"></div>
+    </details>
+  </main>
 
   <button id="bot" class="bot" type="button" hidden></button>
   <div id="layers"></div>

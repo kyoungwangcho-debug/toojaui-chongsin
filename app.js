@@ -13,17 +13,17 @@ const playSearch = (q) => `https://play.google.com/store/search?c=apps&q=${encod
 // app: 앱 URL 스킴. 업비트·영웅문 스킴은 공식 문서가 없어 실패 안내를 항상 함께 둔다.
 const PLATFORMS = {
   upbit: {
-    name: '업비트', hint: '예: KRW-BTC', url: 'https://upbit.com/exchange', app: 'upbitex://',
+    name: '업비트', open: '업비트 열기', hint: '예: KRW-BTC', url: 'https://upbit.com/exchange', app: 'upbitex://',
     ios: 'https://apps.apple.com/kr/app/id1256371195',
     android: 'https://play.google.com/store/apps/details?id=com.dunamu.exchange',
   },
   toss: {
-    name: '토스미국증권', hint: '예: NVDA', url: 'https://tossinvest.com/', app: 'supertoss://',
+    name: '토스미국증권', open: '토스증권 열기', hint: '예: NVDA', url: 'https://tossinvest.com/', app: 'supertoss://',
     ios: 'https://apps.apple.com/kr/app/id839333328',
     android: playSearch('토스'),
   },
   kiwoom: {
-    name: '영웅문', hint: '예: 005930', url: 'https://www.kiwoom.com/', app: 'heromts://',
+    name: '영웅문', open: '영웅문 열기', hint: '예: 005930', url: 'https://www.kiwoom.com/', app: 'heromts://',
     ios: 'https://apps.apple.com/kr/iphone/search?term=%EC%98%81%EC%9B%85%EB%AC%B8S%23',
     android: playSearch('영웅문S#'),
   },
@@ -272,7 +272,7 @@ function reportFinal(reports) {
     verdict = 'bad';
     lines.push(`⛔ ${d.streak}연패 중: 쿨다운이 필요하옵니다`);
   }
-  const forced = state.journal.filter((j) => j.result === 'proceeded').length;
+  const forced = state.journal.filter((j) => j.result === 'proceeded' && j.kind !== 'gate').length;
   if (forced) lines.push(`지난 강행 기록 ${forced}건을 돌아보시옵소서.`);
   return { verdict, lines, rules: state.rules.filter((r) => r.type === 'text'), memos: state.memos.filter((m) => m.dept === 'seungjeong') };
 }
@@ -749,17 +749,46 @@ function recoverPending() {
   localStorage.removeItem(PENDING_KEY);
 }
 
+// 30초 모래시계. 화면을 보고 있는 시간만 센다.
+function createHourglass(onDone) {
+  const L = theme();
+  let elapsed = 0;
+  let previous = performance.now();
+  const count = h('strong', { class: 'count', role: 'timer' }, String(BREATH_MS / 1000));
+  const breath = h('p', { class: 'breath' }, L.breathIn);
+  const glass = h('div', { class: 'hourglass', 'aria-hidden': 'true' },
+    h('div', { class: 'bulb upper' }, h('div', { class: 'sand' })),
+    h('div', { class: 'stream' }),
+    h('div', { class: 'bulb lower' }, h('div', { class: 'sand' })));
+  const timer = setInterval(() => {
+    const now = performance.now();
+    // 화면이 꺼졌다 돌아오면 그 간격은 인정하지 않는다.
+    if (!document.hidden) elapsed += Math.min(now - previous, 500);
+    previous = now;
+    const ratio = Math.min(1, elapsed / BREATH_MS);
+    glass.style.setProperty('--p', ratio.toFixed(3));
+    count.textContent = String(Math.max(0, Math.ceil((BREATH_MS - elapsed) / 1000)));
+    breath.textContent = Math.floor(elapsed / 5000) % 2 ? L.breathOut : L.breathIn;
+    if (ratio >= 1) {
+      clearInterval(timer);
+      glass.classList.add('done');
+      onDone();
+    }
+  }, 100);
+  return { nodes: [glass, count, breath], stop: () => clearInterval(timer) };
+}
+
 function startDefense(kind, symbol) {
   if (!symbol) { toast('먼저 보관함에 종목을 담아 주세요.'); return; }
   const L = theme();
   const copy = L[kind];
   const record = { kind, symbol: symbol.name, platform: symbol.platform, step: 1 };
   let finished = false;
-  let timer = null;
+  let hourglass = null;
   let launcher = null;
 
   const layer = openLayer('defense', copy.title, () => {
-    clearInterval(timer);
+    hourglass?.stop();
     launcher?.dispose();
     localStorage.removeItem(PENDING_KEY);
     if (!finished) {
@@ -780,34 +809,14 @@ function startDefense(kind, symbol) {
     layer.el.scrollTop = 0;
   };
 
-  // 1단계: 화면을 보고 있는 시간만 센다.
+  // 1단계
   const hourglassStep = () => {
-    let elapsed = 0;
-    let previous = performance.now();
-    const count = h('strong', { class: 'count', role: 'timer' }, '30');
-    const breath = h('p', { class: 'breath' }, L.breathIn);
     const next = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: briefingStep }, '30초 뒤에 열립니다');
-    const glass = h('div', { class: 'hourglass', 'aria-hidden': 'true' },
-      h('div', { class: 'bulb upper' }, h('div', { class: 'sand' })),
-      h('div', { class: 'stream' }),
-      h('div', { class: 'bulb lower' }, h('div', { class: 'sand' })));
-    show(1, h('p', { class: 'speech-big' }, L.hourglass), glass, count, breath, next);
-    timer = setInterval(() => {
-      const now = performance.now();
-      // 화면이 꺼졌다 돌아오면 그 간격은 인정하지 않는다.
-      if (!document.hidden) elapsed += Math.min(now - previous, 500);
-      previous = now;
-      const ratio = Math.min(1, elapsed / BREATH_MS);
-      glass.style.setProperty('--p', ratio.toFixed(3));
-      count.textContent = String(Math.ceil((BREATH_MS - elapsed) / 1000 > 0 ? (BREATH_MS - elapsed) / 1000 : 0));
-      breath.textContent = Math.floor(elapsed / 5000) % 2 ? L.breathOut : L.breathIn;
-      if (ratio >= 1) {
-        clearInterval(timer);
-        glass.classList.add('done');
-        next.disabled = false;
-        next.textContent = '다음: 간언 듣기';
-      }
-    }, 100);
+    hourglass = createHourglass(() => {
+      next.disabled = false;
+      next.textContent = '다음: 간언 듣기';
+    });
+    show(1, h('p', { class: 'speech-big' }, L.hourglass), hourglass.nodes, next);
   };
 
   // 2단계
@@ -884,7 +893,7 @@ function startDefense(kind, symbol) {
   hourglassStep();
 }
 
-/* ───────── 출정 윤허 (대기 없는 런처) ───────── */
+/* ───────── 출정 윤허 (30초 문지기) ───────── */
 const mobileOS = () => {
   if (/Android/i.test(navigator.userAgent)) return 'android';
   const iPad = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
@@ -909,15 +918,21 @@ function marketLine() {
 }
 
 // 앱 열기 버튼 + 2초 뒤 설치·웹 대체 안내. 창이 닫힐 때 dispose()를 부른다.
-function appLauncher(platform, webUrl = platform.url) {
+function appLauncher(platform, webUrl = platform.url, { label, onGo, onReturn } = {}) {
   const os = mobileOS();
   let timer = null;
+  let armed = false;
   let left = false;
-  const onHide = () => { if (document.hidden) left = true; };
-  document.addEventListener('visibilitychange', onHide);
+  // 버튼을 누른 뒤 화면을 벗어났다가 돌아오면 onReturn을 부른다.
+  const onVisibility = () => {
+    if (!armed) return;
+    if (document.hidden) left = true;
+    else if (left) onReturn?.();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
 
-  const external = (label, href, cls = '') =>
-    h('a', { class: `btn ${cls}`, href, target: '_blank', rel: 'noopener noreferrer' }, label);
+  const external = (text, href) =>
+    h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer' }, text);
 
   const fallback = h('div', { class: 'stack', hidden: true, role: 'status' },
     h('p', {}, `${platform.name} 앱이 열리지 않았다면 설치되어 있지 않거나 연결 주소가 바뀐 것이옵니다.`),
@@ -925,40 +940,86 @@ function appLauncher(platform, webUrl = platform.url) {
     external('웹으로 열기', webUrl));
 
   // 사용자의 터치로 바로 이동해야 브라우저가 앱 호출을 막지 않는다.
-  const go = os
-    ? h('a', {
-      class: 'btn primary go',
-      href: platform.app,
-      onclick: () => {
-        left = false;
-        clearTimeout(timer);
-        timer = setTimeout(() => { if (!left) fallback.hidden = false; }, 2000);
-      },
-    }, `${platform.name} 앱 열기`)
-    : external(`${platform.name} 웹 열기`, webUrl, 'primary go');
+  const go = h('a', {
+    class: 'btn primary go',
+    href: os ? platform.app : webUrl,
+    target: os ? null : '_blank',
+    rel: 'noopener noreferrer',
+    onclick: () => {
+      armed = true;
+      left = false;
+      onGo?.();
+      clearTimeout(timer);
+      if (os) timer = setTimeout(() => { if (!left) fallback.hidden = false; }, 2000);
+    },
+  }, label ?? `${platform.name} ${os ? '앱' : '웹'} 열기`);
 
   return {
     nodes: [go, fallback],
     dispose: () => {
       clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onHide);
+      document.removeEventListener('visibilitychange', onVisibility);
     },
   };
 }
 
+// 30초 숨 고르기 → 서약 버튼 → 거래 앱. 중간에 닫으면 '충언 수용'.
 function openGate(key) {
   const L = theme();
+  const platform = PLATFORMS[key];
+  state.platform = key;
+  save();
   const line = marketLine();
-  const launcher = appLauncher(PLATFORMS[key]);
-  const layer = openLayer('sheet gate', L.gate.title, launcher.dispose);
+  const record = { kind: 'gate', symbol: platform.name, platform: key, step: 1 };
+  let passed = false;
+  let hourglass = null;
+  let layer = null;
+
+  const quit = btn('돌아서겠다 (충언 수용)', () => layer.close(), 'calm-exit');
+  const launcher = appLauncher(platform, platform.url, {
+    label: `${L.gate.pass} ${platform.open}`,
+    onGo: () => {
+      if (passed) return;
+      passed = true;
+      addJournal(record, 'proceeded');
+      localStorage.removeItem(PENDING_KEY);
+      quit.textContent = '닫기';
+    },
+    // 앱에 다녀오면 창을 닫아, 다음 출정은 다시 30초를 거친다.
+    onReturn: () => layer.close(),
+  });
+
+  layer = openLayer('sheet gate', L.gate.title, () => {
+    hourglass?.stop();
+    launcher.dispose();
+    localStorage.removeItem(PENDING_KEY);
+    if (!passed) {
+      addJournal(record, 'defended');
+      toast(L.defended);
+    }
+    refresh();
+  });
+  writeStorage(PENDING_KEY, record);
+
+  const slot = h('div', { class: 'stack' },
+    h('button', { type: 'button', class: 'btn primary go', disabled: true }, '30초 뒤에 열립니다'));
+  hourglass = createHourglass(() => {
+    slot.replaceChildren(...launcher.nodes);
+    slot.scrollIntoView({ block: 'nearest' });
+  });
 
   layer.el.append(h('div', { class: 'panel' },
     layerHead(L.gate.title, layer),
-    h('div', { class: 'guard' }, botSvg(line.verdict === 'bad' ? 'warn' : 'calm')),
+    h('div', { class: 'guard' }, botSvg('plead')),
+    h('p', { class: 'speech-big' }, L.gate.brief),
     h('p', { class: 'market' }, verdictBadge(line.verdict), ` ${line.text}`),
-    h('p', { class: 'speech-big' }, L.gate.message),
-    launcher.nodes));
+    state.rules.filter((r) => r.type === 'text').map((r) => h('p', { class: 'edict' }, `📯 ${L.honorific}의 어명: ${r.note}`)),
+    hourglass.nodes,
+    h('p', { class: 'pledge' }, L.gate.pledge),
+    slot,
+    quit));
 }
+
 // 단축어 등에서 ?gate=upbit 로 들어오면 해당 플랫폼의 윤허 화면을 바로 연다.
 function openGateFromUrl() {
   const key = new URLSearchParams(location.search).get('gate');
@@ -984,7 +1045,6 @@ const VIEWS = {
         h('span', {}, `${theme().departments.seungjeong.name} 결론`),
         verdictBadge(final.verdict),
         btn(`${theme().councilTitle} 열기`, openCouncil, 'primary')),
-      btn(`🚩 ${theme().buttons.depart} · ${PLATFORMS[state.platform].name}`, () => openGate(state.platform), 'depart'),
       h('div', { class: 'section-head' }, h('h2', {}, '즐겨찾기 보관함'), btn('＋ 종목', () => editSymbol())),
       list.length
         ? h('ul', { class: 'symbols' }, list.map((s) => h('li', { class: `card${s === symbol ? ' selected' : ''}` },
@@ -1019,14 +1079,15 @@ const VIEWS = {
 
   journal() {
     const defended = state.journal.filter((j) => j.result === 'defended').length;
+    const departed = state.journal.filter((j) => j.result === 'proceeded' && j.kind === 'gate').length;
     return [
       h('div', { class: 'section-head' }, h('h2', {}, theme().journalTitle)),
-      h('p', { class: 'card' }, `🛡 방어 성공 ${defended}회 · ⚠ 강행 ${state.journal.length - defended}회`),
+      h('p', { class: 'card' }, `🛡 방어 성공 ${defended}회 · 🚩 출정 ${departed}회 · ⚠ 강행 ${state.journal.length - defended - departed}회`),
       state.journal.length
         ? h('ul', { class: 'symbols' }, state.journal.map((j) => h('li', { class: 'card' },
           h('span', { class: 'grow' },
-            h('b', {}, j.result === 'defended' ? '충언 수용(방어 성공)' : '서약 후 강행'),
-            h('small', {}, ` ${when(j.at)} · ${j.symbol} · ${theme().buttons[j.kind]} · ${j.step}단계`)),
+            h('b', {}, j.result === 'defended' ? '충언 수용(방어 성공)' : j.kind === 'gate' ? '서약 후 출정' : '서약 후 강행'),
+            h('small', {}, ` ${when(j.at)} · ${j.symbol} · ${theme().buttons[j.kind]}${j.kind === 'gate' ? '' : ` · ${j.step}단계`}`)),
           btn('삭제', () => removeFrom('journal', j), 'small'))))
         : h('p', { class: 'empty' }, '아직 기록이 없사옵니다.'),
     ];
@@ -1068,6 +1129,8 @@ function render() {
   document.title = L.appTitle;
   $('#app-title').textContent = L.appTitle;
   $('#tagline').textContent = L.tagline;
+  $('#gates').replaceChildren(...Object.entries(PLATFORMS).map(([key, p]) =>
+    h('button', { type: 'button', class: `gate-btn gate-${key}`, onclick: () => openGate(key) }, p.open)));
   $('#platforms').replaceChildren(...Object.entries(PLATFORMS).map(([key, p]) => h('button', {
     type: 'button', class: state.platform === key ? 'on' : '', 'aria-pressed': String(state.platform === key),
     onclick: () => { state.platform = key; save(); refresh(); },
@@ -1087,7 +1150,7 @@ async function start() {
   try {
     await initTheme();
   } catch {
-    $('#view').replaceChildren(h('p', { class: 'empty' }, '테마를 불러오지 못했습니다. 웹 서버(또는 GitHub Pages)로 열었는지 확인하고 새로고침하세요.'));
+    $('#gates').replaceChildren(h('p', { class: 'empty' }, '테마를 불러오지 못했습니다. 웹 서버(또는 GitHub Pages)로 열었는지 확인하고 새로고침하세요.'));
     return;
   }
   loadState();
