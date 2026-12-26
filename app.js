@@ -1291,9 +1291,31 @@ function render() {
   renderBot();
 }
 
+/* ───────── 새 버전 반영 ───────── */
+// 새 서비스 워커가 자리 잡으면, 열린 창이 없을 때 화면을 새로 읽는다.
+function watchUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let ready = false;
+  const apply = () => { if (ready && !layers.length) location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    ready = true;
+    apply();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((registration) => {
+    // 홈 화면 앱은 새로 열지 않고 되살아나므로 돌아올 때마다 확인한다.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      registration.update().catch(() => {});
+      apply();
+    });
+  }).catch(() => {});
+}
+
 /* ───────── 시작 ───────── */
 async function start() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  watchUpdates();
   try {
     await initTheme();
   } catch {

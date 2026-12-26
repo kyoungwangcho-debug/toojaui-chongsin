@@ -1,5 +1,5 @@
 // 네트워크 우선, 실패 시 캐시. 파일을 고치면 VERSION을 올린다.
-const VERSION = 'chongsin-v6';
+const VERSION = 'chongsin-v7';
 const ASSETS = [
   './',
   'index.html',
@@ -17,7 +17,7 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()),
+    caches.open(VERSION).then((c) => c.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting()),
   );
 });
 
@@ -35,7 +35,8 @@ self.addEventListener('fetch', (event) => {
   // 시세 API 등 외부 요청은 캐시하지 않는다.
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(
-    fetch(request)
+    // GitHub Pages의 10분 캐시를 그대로 쓰지 않고 매번 서버에 변경 여부를 묻는다.
+    fetch(request, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
