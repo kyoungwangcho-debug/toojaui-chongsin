@@ -909,7 +909,7 @@ function startDefense(kind, symbol) {
   hourglassStep();
 }
 
-/* ───────── 출정 윤허 (30초 문지기) ───────── */
+/* ───────── 출정 윤허 (문지기) ───────── */
 const mobileOS = () => {
   if (/Android/i.test(navigator.userAgent)) return 'android';
   const iPad = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
@@ -1021,7 +1021,7 @@ function safeLink(input) {
   return link;
 }
 
-// 30초 숨 고르기 → 서약 버튼 → 거래 앱. 중간에 닫으면 '충언 수용'.
+// 충언 → 바로 이동하거나 30초 쉬기. 이동하지 않고 닫으면 '충언 수용'.
 function openGate(id) {
   const L = theme();
   const platform = resolveGate(state.gates.find((g) => g.id === id) ?? { id });
@@ -1031,25 +1031,24 @@ function openGate(id) {
   }
   const line = marketLine(platform.builtin ? selectedSymbol() : null);
   const record = { kind: 'gate', symbol: platform.name, platform: id, step: 1 };
+  const title = `${L.gate.title} · ${platform.name}`;
   let passed = false;
   let hourglass = null;
   let layer = null;
 
-  const quit = btn('돌아서겠다 (충언 수용)', () => layer.close(), 'calm-exit');
   const launcher = appLauncher(platform, platform.url, {
-    label: `${L.gate.pass} ${platform.open}`,
+    label: L.gate.go,
     onGo: () => {
       if (passed) return;
       passed = true;
       addJournal(record, 'proceeded');
       localStorage.removeItem(PENDING_KEY);
-      quit.textContent = '닫기';
     },
-    // 앱에 다녀오면 창을 닫아, 다음 출정은 다시 30초를 거친다.
+    // 앱에 다녀오면 창을 닫아, 다음 출정 때 다시 아뢴다.
     onReturn: () => layer.close(),
   });
 
-  layer = openLayer('sheet gate', L.gate.title, () => {
+  layer = openLayer('sheet gate', title, () => {
     hourglass?.stop();
     launcher.dispose();
     localStorage.removeItem(PENDING_KEY);
@@ -1061,23 +1060,23 @@ function openGate(id) {
   });
   writeStorage(PENDING_KEY, record);
 
-  const slot = h('div', { class: 'stack' },
-    h('button', { type: 'button', class: 'btn primary go', disabled: true }, '30초 뒤에 열립니다'));
-  hourglass = createHourglass(() => {
-    slot.replaceChildren(...launcher.nodes);
-    slot.scrollIntoView({ block: 'nearest' });
-  });
+  // 쉬는 동안에도 '바로 이동'은 잠그지 않는다.
+  const restArea = h('div', { class: 'stack' },
+    btn(L.gate.rest, () => {
+      const status = h('p', { class: 'speech-big', role: 'status' }, L.hourglass);
+      hourglass = createHourglass(() => { status.textContent = L.gate.restDone; });
+      restArea.replaceChildren(status, ...hourglass.nodes, btn(L.gate.leave, () => layer.close(), 'calm-exit'));
+      restArea.scrollIntoView({ block: 'nearest' });
+    }, 'rest'));
 
   layer.el.append(h('div', { class: 'panel' },
-    layerHead(L.gate.title, layer),
-    h('div', { class: 'guard' }, botSvg('plead')),
+    layerHead(title, layer),
+    h('div', { class: 'guard' }, botSvg('calm')),
     h('p', { class: 'speech-big' }, L.gate.brief),
     h('p', { class: 'market' }, verdictBadge(line.verdict), ` ${line.text}`),
     state.rules.filter((r) => r.type === 'text').map((r) => h('p', { class: 'edict' }, `📯 ${L.honorific}의 어명: ${r.note}`)),
-    hourglass.nodes,
-    h('p', { class: 'pledge' }, L.gate.pledge),
-    slot,
-    quit));
+    launcher.nodes,
+    restArea));
 }
 
 function addGate(entry) {
@@ -1233,7 +1232,7 @@ const VIEWS = {
       state.journal.length
         ? h('ul', { class: 'symbols' }, state.journal.map((j) => h('li', { class: 'card' },
           h('span', { class: 'grow' },
-            h('b', {}, j.result === 'defended' ? '충언 수용(방어 성공)' : j.kind === 'gate' ? '서약 후 출정' : '서약 후 강행'),
+            h('b', {}, j.result === 'defended' ? '충언 수용(방어 성공)' : j.kind === 'gate' ? '윤허 후 출정' : '서약 후 강행'),
             h('small', {}, ` ${when(j.at)} · ${j.symbol} · ${theme().buttons[j.kind]}${j.kind === 'gate' ? '' : ` · ${j.step}단계`}`)),
           btn('삭제', () => removeFrom('journal', j), 'small'))))
         : h('p', { class: 'empty' }, '아직 기록이 없사옵니다.'),

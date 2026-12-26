@@ -91,7 +91,8 @@ input:not([type="checkbox"]), select, textarea {
 .badge.watch { background: var(--watch); color: var(--ink); }
 .badge.bad { background: var(--bad); }
 
-.btn.go { min-height: 56px; }
+.btn.go, .btn.rest { min-height: 56px; }
+.btn.rest { width: 100%; border: 2px solid var(--good); font-weight: 700; }
 .gate .panel { text-align: center; }
 .gate .edict { text-align: left; }
 .gate .guard .face { width: 76px; height: 76px; }
